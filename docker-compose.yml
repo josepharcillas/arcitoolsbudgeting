@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16
+    container_name: arcitools-db
+    environment:
+      POSTGRES_USER: arcitools_owner
+      POSTGRES_PASSWORD: arcitools_owner
+      POSTGRES_DB: arcitools
+    ports:
+      - "5433:5432"
+    volumes:
+      - arcitools_pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arcitools_owner -d arcitools"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  arcitools_pgdata:
