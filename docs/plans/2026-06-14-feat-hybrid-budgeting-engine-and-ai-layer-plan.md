@@ -278,26 +278,26 @@ Every mutation goes through a typed service function (Phase 1 requirement) so re
 ## Acceptance Criteria
 
 ### Functional
-- [ ] Auth with **structural** per-user isolation (RLS/scoped repo).
-- [ ] Fast manual entry (< a few seconds; autocomplete, defaults, keyboard-first).
-- [ ] Flexible-tracking headline metric correct from shared derivations (Phase 1).
-- [ ] `category_month_state` carryover correct incl. negatives & backdated edits.
-- [ ] (1.5) Multi-currency aggregation in base currency; transfers excluded; method switch reconciles.
+- [~] **Structural** per-user isolation (RLS) DONE & tested; auth itself is a dev shim (Clerk/C2 deferred).
+- [ ] Fast manual entry (< a few seconds; autocomplete, defaults, keyboard-first). *(UI deferred this run.)*
+- [x] Flexible-tracking headline metric correct from shared derivations (Phase 1).
+- [x] `category_month_state` carryover correct incl. negatives & backdated edits.
+- [~] (1.5) Multi-currency aggregation in base currency DONE & tested (EUR→USD). Transfers + method switch still Phase 1.5.
 - [ ] AI auto-categorization suggests (constrained to user categories) + learns.
 - [ ] Chat answers via tool-use; numbers match report views; `user_id` from session only.
 - [ ] Insights with deterministic numbers + LLM narrative; forecast + anomaly.
 
 ### Non-Functional / Security
-- [ ] Money as integer minor units; banker's rounding; aggregates sum stored values.
+- [x] Money as integer minor units; banker's rounding; aggregates sum stored values.
 - [ ] LLM never originates a financial figure.
 - [ ] C2 auth hardening (hashing, lockout, verify, reset, sessions, MFA-ready).
-- [ ] Encryption at rest + TLS/HSTS; GDPR export/erasure; AI data retention policy.
+- [~] GDPR erasure path DONE & tested. Encryption at rest + TLS/HSTS (deploy-time) + AI retention policy deferred.
 - [ ] Per-AI-path PII minimization; AI fully disableable (true egress stop); per-user AI rate limits + spend circuit breaker.
 - [ ] Untrusted-text prompt boundary; read/write tool separation; no side effects without confirmation.
 
 ### Quality Gates
-- [ ] Engine derivations unit-tested (carryover, negatives, backdating, multi-currency, transfers).
-- [ ] Integration tests for all 6 scenarios incl. cross-user negative tests on every endpoint + tool.
+- [x] Engine derivations unit-tested (carryover, negatives, backdating, multi-currency). *(Transfers = Phase 1.5.)*
+- [~] Integration tests: scenarios 3, 5, 6 (carryover, report==budget, cross-user denial) + GDPR + FX DONE on Docker Postgres. Scenarios 1/2/4 are Phase 1.5.
 - [ ] AI tool argument validation/clamping tested; output sanitization + CSP.
 
 ## Success Metrics
