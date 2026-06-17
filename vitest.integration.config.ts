@@ -14,6 +14,7 @@ export default defineConfig({
     include: ["src/**/*.integration.test.ts"],
     exclude: ["**/node_modules/**"],
     environment: "node",
+    setupFiles: ["./src/server/test.setup.ts"],
     fileParallelism: false,
     hookTimeout: 60_000,
     testTimeout: 30_000,

@@ -1,0 +1,279 @@
+// arcitoolsbudget data model — mirrors the plan ERD.
+// Money is integer minor units (BigInt). FX rate is Decimal(24,10) acct->base.
+// Tenant isolation (C1) is enforced by Postgres RLS — see the RLS migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum BudgetMethod {
+  envelope
+  safe_to_spend
+  flexible
+}
+
+enum CategoryKind {
+  income
+  expense
+}
+
+enum TxnType {
+  outflow
+  inflow
+  transfer
+}
+
+enum FxSource {
+  feed
+  manual
+}
+
+enum InsightType {
+  recap
+  overspend
+  forecast
+  anomaly
+}
+
+enum RecurringCadence {
+  weekly
+  monthly
+  yearly
+}
+
+enum AiRole {
+  user
+  assistant
+  tool
+}
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  email        String       @unique
+  passwordHash String?      @map("password_hash")
+  baseCurrency String       @map("base_currency")
+  budgetMethod BudgetMethod @default(flexible) @map("budget_method")
+  aiEnabled    Boolean      @default(false) @map("ai_enabled")
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  accounts         Account[]
+  categories       Category[]
+  transactions     Transaction[]
+  allocations      BudgetAllocation[]
+  categoryMonths   CategoryMonthState[]
+  goals            Goal[]
+  recurringRules   RecurringRule[]
+  payeeCategoryMap PayeeCategoryMap[]
+  aiInsights       AiInsight[]
+  aiThreads        AiThread[]
+
+  @@map("users")
+}
+
+model Account {
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String   @map("user_id") @db.Uuid
+  name                 String
+  type                 String // free-text label until Phase 4
+  currency             String
+  startingBalanceMinor BigInt   @default(0) @map("starting_balance_minor")
+  archived             Boolean  @default(false)
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[] @relation("AccountTxns")
+  transferTxns Transaction[] @relation("TransferAccount")
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Category {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  group           String?
+  name            String
+  kind            CategoryKind
+  isRecurringBill Boolean      @default(false) @map("is_recurring_bill")
+  archived        Boolean      @default(false)
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions   Transaction[]
+  allocations    BudgetAllocation[]
+  categoryMonths CategoryMonthState[]
+  recurringRules RecurringRule[]
+  payeeMaps      PayeeCategoryMap[]
+  goals          Goal[]
+
+  @@index([userId])
+  @@map("categories")
+}
+
+model Transaction {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  categoryId        String?  @map("category_id") @db.Uuid
+  date              DateTime @db.Date
+  payee             String
+  memo              String?
+  amountMinor       BigInt   @map("amount_minor") // signed, account currency
+  baseAmountMinor   BigInt   @map("base_amount_minor") // converted, base currency
+  fxRate            Decimal  @map("fx_rate") @db.Decimal(24, 10) // acct -> base
+  type              TxnType
+  transferAccountId String?  @map("transfer_account_id") @db.Uuid
+  cleared           Boolean  @default(false)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account         Account   @relation("AccountTxns", fields: [accountId], references: [id])
+  transferAccount Account?  @relation("TransferAccount", fields: [transferAccountId], references: [id])
+  category        Category? @relation(fields: [categoryId], references: [id])
+
+  @@index([userId, date])
+  @@index([userId, categoryId])
+  @@index([accountId])
+  @@map("transactions")
+}
+
+model BudgetAllocation {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  categoryId    String   @map("category_id") @db.Uuid
+  month         DateTime @db.Date // first of month
+  assignedMinor BigInt   @map("assigned_minor") // base currency
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id])
+
+  @@unique([categoryId, month])
+  @@index([userId, month])
+  @@map("budget_allocations")
+}
+
+model CategoryMonthState {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  categoryId       String   @map("category_id") @db.Uuid
+  month            DateTime @db.Date
+  carryoverInMinor BigInt   @map("carryover_in_minor")
+  activityMinor    BigInt   @map("activity_minor")
+  availableMinor   BigInt   @map("available_minor")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id])
+
+  @@unique([categoryId, month])
+  @@index([userId, month])
+  @@map("category_month_state")
+}
+
+// GLOBAL table — NOT per-user. Exempt from RLS (allowlisted in C1).
+model FxRate {
+  id       String   @id @default(uuid()) @db.Uuid
+  baseCcy  String   @map("base_ccy")
+  quoteCcy String   @map("quote_ccy")
+  date     DateTime @db.Date
+  rate     Decimal  @db.Decimal(24, 10)
+  source   FxSource
+
+  @@unique([baseCcy, quoteCcy, date])
+  @@map("fx_rates")
+}
+
+model Goal {
+  id                       String    @id @default(uuid()) @db.Uuid
+  userId                   String    @map("user_id") @db.Uuid
+  name                     String
+  targetMinor              BigInt    @map("target_minor")
+  currentMinor             BigInt    @default(0) @map("current_minor")
+  targetDate               DateTime? @map("target_date") @db.Date
+  monthlyContributionMinor BigInt    @default(0) @map("monthly_contribution_minor")
+  linkedCategoryId         String?   @map("linked_category_id") @db.Uuid
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedCategory Category? @relation(fields: [linkedCategoryId], references: [id])
+
+  @@index([userId])
+  @@map("goals")
+}
+
+model RecurringRule {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  payee       String
+  categoryId  String           @map("category_id") @db.Uuid
+  amountMinor BigInt           @map("amount_minor")
+  cadence     RecurringCadence
+  nextDue     DateTime         @map("next_due") @db.Date
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id])
+
+  @@index([userId])
+  @@map("recurring_rules")
+}
+
+model PayeeCategoryMap {
+  id              String @id @default(uuid()) @db.Uuid
+  userId          String @map("user_id") @db.Uuid
+  payeeNormalized String @map("payee_normalized")
+  categoryId      String @map("category_id") @db.Uuid
+  count           Int    @default(1)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id])
+
+  @@unique([userId, payeeNormalized])
+  @@map("payee_category_map")
+}
+
+model AiInsight {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  period    DateTime    @db.Date
+  type      InsightType
+  facts     Json // deterministic numbers
+  narrative String // LLM phrasing
+  dismissed Boolean     @default(false)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, period])
+  @@map("ai_insights")
+}
+
+model AiThread {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiMessage[]
+
+  @@index([userId])
+  @@map("ai_threads")
+}
+
+model AiMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  threadId  String   @map("thread_id") @db.Uuid
+  role      AiRole
+  content   String
+  toolCalls Json?    @map("tool_calls")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  thread AiThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId])
+  @@map("ai_messages")
+}
