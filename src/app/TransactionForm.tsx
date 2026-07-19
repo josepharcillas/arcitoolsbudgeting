@@ -16,7 +16,12 @@ export interface CategoryOption {
 }
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  // Local date, not UTC — otherwise an evening entry pre-fills tomorrow for users
+  // west of UTC on the app's most-repeated action.
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
 /**
@@ -36,13 +41,17 @@ export function TransactionForm({
   const formRef = useRef<HTMLFormElement>(null);
   const payeeRef = useRef<HTMLInputElement>(null);
 
-  // After each successful add, clear the fields and refocus payee.
+  // After each successful add, clear the fields and refocus payee. On a rejected
+  // submit, return focus to payee so keyboard users land back in the form (the
+  // error itself is announced via role="alert").
   useEffect(() => {
     if (state.ok && state.submittedAt) {
       formRef.current?.reset();
       payeeRef.current?.focus();
+    } else if (state.ok === false) {
+      payeeRef.current?.focus();
     }
-  }, [state.ok, state.submittedAt]);
+  }, [state.ok, state.submittedAt, state.error]);
 
   const inputCls =
     "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900";
@@ -141,11 +150,15 @@ export function TransactionForm({
           {pending ? "Adding…" : "Add transaction"}
         </button>
         {state.ok === false && state.error && (
-          <span className="text-sm text-red-600">{state.error}</span>
+          <span role="alert" className="text-sm text-red-600">
+            {state.error}
+          </span>
         )}
-        {state.ok && state.submittedAt && (
-          <span className="text-sm text-emerald-600">Added ✓</span>
-        )}
+        <span aria-live="polite">
+          {state.ok && state.submittedAt && (
+            <span className="text-sm text-emerald-600">Added ✓</span>
+          )}
+        </span>
       </div>
     </form>
   );

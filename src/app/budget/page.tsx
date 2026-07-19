@@ -5,7 +5,7 @@ import {
   getMonthlyReport,
 } from "@/server/app.js";
 import { formatMinor } from "@/lib/money/money.js";
-import { BudgetTargets, type BudgetRow } from "../BudgetTargets.js";
+import { BudgetTargets, type BudgetRowData } from "../BudgetTargets.js";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,7 @@ export default async function BudgetPage() {
   const flexByCategory = new Map(flex.map((f) => [f.categoryId, f]));
 
   // One row per expense category, whether or not it has budget state this month.
-  const rows: BudgetRow[] = categories
+  const rows: BudgetRowData[] = categories
     .filter((c) => c.kind === "expense")
     .map((c) => {
       const f = flexByCategory.get(c.id);
@@ -35,6 +35,7 @@ export default async function BudgetPage() {
         categoryId: c.id,
         name: c.name,
         targetMajor: targetMinor === 0n ? "" : formatMinor(targetMinor, baseCurrency),
+        hasTarget: targetMinor !== 0n,
         spentDisplay: formatMinor(f?.spentMinor ?? 0n, baseCurrency),
         remainingDisplay: formatMinor(f?.remainingMinor ?? 0n, baseCurrency),
         overspent: f?.overspent ?? false,
@@ -43,6 +44,9 @@ export default async function BudgetPage() {
 
   const spendRows = [...report.spendingByCategory.entries()]
     .map(([catId, amountMinor]) => ({
+      // Key by id (or a sentinel for uncategorized) — two categories can share a
+      // display name, so keying by name would drop a row.
+      key: catId ?? "__uncategorized__",
       name: catId ? (categoryById.get(catId)?.name ?? "Unknown") : "Uncategorized",
       amount: formatMinor(amountMinor, baseCurrency),
       amountMinor,
@@ -82,7 +86,7 @@ export default async function BudgetPage() {
             <h3 className="mb-2 text-xs font-medium text-neutral-500">Spending by category</h3>
             <ul className="divide-y divide-neutral-100 rounded-lg border border-neutral-200 bg-white">
               {spendRows.map((s) => (
-                <li key={s.name} className="flex justify-between px-4 py-2 text-sm">
+                <li key={s.key} className="flex justify-between px-4 py-2 text-sm">
                   <span className="text-neutral-700">{s.name}</span>
                   <span className="font-mono tabular-nums text-neutral-900">
                     {s.amount} {baseCurrency}
